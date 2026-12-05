@@ -17,6 +17,7 @@ import { openContext, importChromeSession } from './browser.mjs';
 import { HOME, getSecret, vaultSet, vaultList, vaultForget, importDocument } from './vault.mjs';
 import { loadTask, runTask, readRows } from './runner.mjs';
 import { openBridge } from './browserbridge.mjs';
+import { publicHttpRequest } from './public-http.mjs';
 
 // --- sessions -----------------------------------------------------------------
 // One persistent browser profile per site, each with its own Playwright MCP
@@ -214,19 +215,12 @@ async function call(name, a = {}) {
   }
   if (name === 'http_request') {
     const sub = s => String(s).replace(/\{\{\s*vault\.([^}\s]+)\s*\}\}/g, (_, r) => remember(getSecret(r)));
-    // Security: restrict http_request to http/https to prevent SSRF.
-    // (Node's fetch already refuses file:, so this is SSRF hardening, not LFI.)
-    const url = new URL(sub(a.url));
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-      throw new Error(`Invalid protocol ${url.protocol}. Only http and https are allowed.`);
-    }
-    const res = await fetch(url.href, {
+    const res = await publicHttpRequest(sub(a.url), {
       method: (a.method || 'GET').toUpperCase(),
       headers: Object.fromEntries(Object.entries(a.headers || {}).map(([k, v]) => [k, sub(v)])),
       body: a.body ? sub(a.body) : undefined,
     });
-    const text = await res.text();
-    return ok(`${res.status} ${res.statusText}\n${text.slice(0, 4000)}`);
+    return ok(`${res.status} ${res.statusText}\n${res.body.slice(0, 4000)}`);
   }
   if (name === 'save_task') {
     const dir = path.join(process.cwd(), 'tasks');

@@ -68,27 +68,33 @@ test('agent flow: open, sign in with hidden secrets, 2FA, capture a key', async 
   assert.ok(shot.content.some(c => c.type === 'image'));
 });
 
-test('http_request substitutes vault refs without exposing them', async () => {
-  // Set up its own state rather than relying on the capture in the previous test.
+test('http_request substitutes vault refs without exposing them', async t => {
+  await call('vault_set', { ref: 'example.password', value: 'sup3r-secret' });
   await call('vault_set', { ref: 'example.api_key', value: 'KEY-LIVE-123' });
-  const http = await import('node:http');
+  const dns = (await import('node:dns/promises')).default;
   const seen = [];
   const srv = http.createServer((req, res) => {
     let body = '';
     req.on('data', c => body += c);
-    req.on('end', () => { seen.push({ auth: req.headers.authorization, body }); res.end('{"ok":true}'); });
+    req.on('end', () => { seen.push({ auth: req.headers.authorization, body }); res.end('echo KEY-LIVE-123'); });
   });
-  await new Promise(r => srv.listen(0, r));
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const request = http.request;
+  t.mock.method(dns, 'lookup', async () => [{ address: '8.8.8.8', family: 4 }]);
+  // Test-only routing substitution; the policy and MCP path still execute.
+  t.mock.method(http, 'request', (url, options, cb) => request.call(http,
+    new URL(`http://127.0.0.1:${srv.address().port}${url.pathname}`), options, cb));
   try {
-    const url = `http://127.0.0.1:${srv.address().port}/v1/keys`;
     const out = text(await call('http_request', {
-      method: 'POST', url,
+      method: 'POST', url: 'http://api.example.com/v1/keys',
       headers: { Authorization: 'Bearer {{vault.example.password}}' },
       body: JSON.stringify({ key: '{{vault.example.api_key}}' }),
     }));
     assert.match(out, /200/);
     assert.equal(seen[0].auth, 'Bearer sup3r-secret');
     assert.match(seen[0].body, /KEY-LIVE-123/);
+    assert.doesNotMatch(out, /KEY-LIVE-123/);
+    assert.match(out, /\[REDACTED\]/);
   } finally { await new Promise(resolve => srv.close(resolve)); }
 });
 
