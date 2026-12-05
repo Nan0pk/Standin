@@ -9,3 +9,7 @@
 **Learning:** Destructuring strings into Object paths and directly assigning properties `data[acct] ||= {}; data[acct][field] = value;` is unsafe if `acct` or `field` can be parsed as `__proto__`, `constructor`, or `prototype` (especially from user-provided or externally sourced string references like `{{vault.__proto__.something}}`).
 
 **Prevention:** Always validate or sanitize split string keys prior to using them as dynamic property indices on unsealed JavaScript Objects. Reject explicit usage of `__proto__`, `constructor`, or `prototype` if the destination path modifies properties.
+## 2026-11-11 - Prevent SSRF in `http_request` MCP tool
+**Vulnerability:** The `http_request` MCP tool passed user-supplied URLs straight to `fetch()` without validating the scheme, allowing Server-Side Request Forgery (SSRF) via non-HTTP schemes such as `data://`.
+**Learning:** Node's `fetch` already refuses `file:`, so this is SSRF hardening rather than Local File Inclusion. Tools that issue requests to user-supplied URLs must still validate the scheme.
+**Prevention:** Parse untrusted URLs with `new URL()` and reject any protocol other than `http:`/`https:` before making the request.
