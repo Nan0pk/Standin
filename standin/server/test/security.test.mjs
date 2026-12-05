@@ -134,6 +134,18 @@ test('mcp run_task prevents path traversal', async () => {
   );
 });
 
+test('mcp http_request rejects non-HTTP(S) protocols', async () => {
+  const { call } = await import('../src/mcp.mjs');
+  await assert.rejects(
+    () => call('http_request', { url: 'file:///etc/passwd' }),
+    /Invalid protocol file:/
+  );
+  await assert.rejects(
+    () => call('http_request', { url: 'data:text/plain,Hello' }),
+    /Invalid protocol data:/
+  );
+});
+
 test('runner prevents path traversal in download steps', async () => {
   const { runTask } = await import('../src/runner.mjs');
   const task = {
