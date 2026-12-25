@@ -2,6 +2,21 @@
 
 Brief log of what was added and subtracted as better projects are absorbed.
 
+## Unreleased
+
+### Changed
+- `browser_evaluate` is withheld unless `STANDIN_ALLOW_EVALUATE=1`, and
+  `browser_network_request` is always withheld. Both could return a filled
+  password or a session cookie to the model.
+
+### Fixed
+- Standin processes sharing a vault no longer overwrite each other's secrets.
+- Secrets used by `run_task` are redacted from its result.
+- `if` steps in a task run on the open page. They used to start a second browser
+  on the same profile, which failed.
+- `standin record` uses the same profile folder as `login` and `run`.
+- New session folders are readable only by their owner.
+
 ## 0.4.0 (continued)
 
 ### Added
@@ -66,11 +81,8 @@ Brief log of what was added and subtracted as better projects are absorbed.
   flow stays inside one tool family.
 
 ### Still open
-- `http_request` has no egress allowlist. A stored secret can still be
-  substituted into a request to any address, including a cloud metadata
-  endpoint.
-- `browser_evaluate` is bridged through and its return value reaches the model.
-  Needs a policy gate.
+- `http_request` has no per-secret destination allowlist. A stored secret can
+  still be substituted into a request to any public address.
 - No audit log, no per-secret policy, no vault leases.
 - KeePass and Bitwarden backends still write to the file vault while reading
   from the external CLI.

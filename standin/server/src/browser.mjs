@@ -4,7 +4,7 @@ import os from 'node:os';
 import { chromium } from 'playwright';
 import { HOME } from './vault.mjs';
 
-const PROFILES = process.env.STANDIN_PROFILES || path.join(HOME, 'profiles');
+export const PROFILES = process.env.STANDIN_PROFILES || path.join(HOME, 'profiles');
 
 // Where the user's real Chrome keeps its profiles.
 export function chromeUserData() {
@@ -32,7 +32,7 @@ export function importChromeSession(profile, { chromeProfile = 'Default', source
   if (!fs.existsSync(from)) throw new Error(`no such browser profile: ${from}`);
   const dest = path.resolve(PROFILES, profile);
   if (!dest.startsWith(path.resolve(PROFILES) + path.sep)) throw new Error('path traversal detected');
-  fs.mkdirSync(path.join(dest, 'Default', 'Network'), { recursive: true });
+  fs.mkdirSync(path.join(dest, 'Default', 'Network'), { recursive: true, mode: 0o700 });
   const copy = (rel, to) => {
     const s = path.join(from, rel);
     if (!fs.existsSync(s)) return 0;
@@ -60,7 +60,7 @@ export function importChromeSession(profile, { chromeProfile = 'Default', source
 export async function openContext({ profile = 'default', headed = false, downloadDir, useChrome } = {}) {
   const dir = path.resolve(PROFILES, profile);
   if (!dir.startsWith(path.resolve(PROFILES) + path.sep)) throw new Error('path traversal detected');
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const wantsChrome = useChrome ?? (fs.existsSync(path.join(dir, '.standin-use-chrome')) || process.env.STANDIN_BROWSER === 'chrome');
   const base = {
     headless: !headed,

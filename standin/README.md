@@ -65,8 +65,10 @@ Standin's own tools are the credential layer:
 Use one `standin_session` per site so its login persists. Elements are addressed the same way in
 both tool sets: either a reference from `browser_snapshot` (like `e12`) or a unique CSS selector.
 
-Tools that would let the model read a secret back — arbitrary code execution, and cookie /
-localStorage / sessionStorage readers — are deliberately not advertised.
+Tools that would let the model read a secret back — arbitrary code execution, full request
+headers and bodies, and cookie / localStorage / sessionStorage readers — are deliberately not
+advertised. If a job really needs page scripts, set `STANDIN_ALLOW_EVALUATE=1` to expose
+`browser_evaluate`; the model can then read any password filled into a page.
 
 ### API request destination limits
 

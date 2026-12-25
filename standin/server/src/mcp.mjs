@@ -237,7 +237,7 @@ async function call(name, a = {}) {
     const task = loadTask(file);
     const rows = a.data ? readRows(a.data) : [{}];
     const out = [];
-    for (const row of rows) out.push(await runTask(task, { data: row, dry: !!a.dry }));
+    for (const row of rows) out.push(await runTask(task, { data: row, dry: !!a.dry, onSecret: remember }));
     return ok(JSON.stringify(out.map(o => ({ ok: o.ok, extracted: o.extracted, error: o.error, runDir: o.runDir })), null, 2));
   }
 

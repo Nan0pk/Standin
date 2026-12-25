@@ -45,11 +45,54 @@ function decryptJson(b64) {
 }
 
 let fileCache = null;
+let cacheSignature = null;
+// Several standin processes share one vault file (one server per assistant session,
+// plus the CLI), so the cache is only valid while the file on disk is unchanged.
+function vaultSignature() {
+  const s = fs.statSync(VAULT_FILE, { bigint: true });
+  return `${s.ino}:${s.size}:${s.mtimeNs}`;
+}
+
 function fileVault() {
-  if (fileCache) return fileCache;
   if (!fs.existsSync(VAULT_FILE)) throw new Error(`vault file missing: ${VAULT_FILE} (run: standin vault-set acme.password ...)`);
+  const signature = vaultSignature();
+  if (fileCache && signature === cacheSignature) return fileCache;
   fileCache = decryptJson(fs.readFileSync(VAULT_FILE, 'utf8'));
+  cacheSignature = signature;
   return fileCache;
+}
+
+const LOCK_WAIT_MS = 10_000;
+const LOCK_STALE_MS = 30_000; // a write takes well under a second; older means a crash
+
+function withVaultLock(fn) {
+  const lock = `${VAULT_FILE}.lock`;
+  fs.mkdirSync(path.dirname(VAULT_FILE), { recursive: true, mode: 0o700 });
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try { fs.closeSync(fs.openSync(lock, 'wx', 0o600)); break; }
+    catch (err) { if (err.code !== 'EEXIST') throw err; }
+    const held = fs.statSync(lock, { throwIfNoEntry: false });
+    if (held && Date.now() - held.mtimeMs > LOCK_STALE_MS) { fs.rmSync(lock, { force: true }); continue; }
+    if (Date.now() > deadline) throw new Error(`the vault is locked by another standin process (${lock})`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+  }
+  try { return fn(); }
+  finally { fs.rmSync(lock, { force: true }); }
+}
+
+// Every change re-reads the file under the lock, so it can never write back an
+// older copy over something another process has just stored.
+function updateVault(change) {
+  return withVaultLock(() => {
+    const data = fs.existsSync(VAULT_FILE) ? structuredClone(fileVault()) : {};
+    const result = change(data);
+    if (result === false) return false;
+    writeVault(data);
+    fileCache = data;
+    cacheSignature = vaultSignature();
+    return result;
+  });
 }
 
 function writeVault(data) {
@@ -64,22 +107,21 @@ function writeVault(data) {
 }
 
 export function vaultSet(dotted, value) {
-  const data = fs.existsSync(VAULT_FILE) ? fileVault() : {};
   const [acct, field] = split(dotted);
-  data[acct] ||= {};
-  data[acct][field] = value;
-  writeVault(data);
-  fileCache = data;
+  updateVault(data => {
+    data[acct] ||= {};
+    data[acct][field] = value;
+  });
 }
 
 export function vaultForget(dotted) {
-  const data = fileVault();
+  fileVault(); // a missing vault is an error, not something to create here
   const [acct, field] = dotted.includes('.') ? split(dotted) : [dotted, null];
-  if (!data[acct]) return false;
-  if (field) delete data[acct][field]; else delete data[acct];
-  writeVault(data);
-  fileCache = data;
-  return true;
+  return updateVault(data => {
+    if (!Object.hasOwn(data, acct)) return false;
+    if (field) delete data[acct][field]; else delete data[acct];
+    return true;
+  });
 }
 
 // --- credential document import -------------------------------------------------
@@ -172,20 +214,13 @@ export function importDocument(file, { defaultAccount } = {}) {
 
   // ⚡ Bolt: Batch vault writes during import to prevent O(n) synchronous disk writes and encryptions
   // This reduces import time for 50 records from >5s to ~100ms.
-  const data = fs.existsSync(VAULT_FILE) ? fileVault() : {};
-  let changed = false;
-
-  for (const [a, f, value] of entries) {
-    data[a] ||= {};
-    data[a][f] = value;
-    changed = true;
-    (summary[a] ||= []).push(f);
-  }
-
-  if (changed) {
-    writeVault(data);
-    fileCache = data;
-  }
+  updateVault(data => {
+    for (const [a, f, value] of entries) {
+      data[a] ||= {};
+      data[a][f] = value;
+      (summary[a] ||= []).push(f);
+    }
+  });
   return summary;
 
   function rowTriples(row, out) {
