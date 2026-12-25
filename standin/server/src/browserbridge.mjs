@@ -21,6 +21,9 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 //                            state to the model. Writing them is fine (that is
 //                            how a session is restored); reading them back is
 //                            exactly the leak standin exists to prevent.
+//   browser_network_request  returns full headers and bodies, so Cookie and
+//                            Authorization headers and submitted passwords.
+//                            browser_network_requests (the list) stays.
 const NEVER_EXPOSE = new Set([
   'browser_run_code_unsafe',
   'browser_storage_state',
@@ -30,7 +33,15 @@ const NEVER_EXPOSE = new Set([
   'browser_localstorage_list',
   'browser_sessionstorage_get',
   'browser_sessionstorage_list',
+  'browser_network_request',
 ]);
+
+// browser_evaluate runs the model's own script in the page, so it can read a
+// filled password and re-encode it past redaction. Some jobs do need it, so it
+// is off unless the person running standin turns it on.
+const withheldTools = () => process.env.STANDIN_ALLOW_EVALUATE === '1'
+  ? NEVER_EXPOSE
+  : new Set([...NEVER_EXPOSE, 'browser_evaluate']);
 
 /**
  * Open an in-process Playwright MCP connection.
@@ -45,8 +56,9 @@ export async function openBridge({ contextGetter, config = {} } = {}) {
   await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
 
   const listed = await client.listTools();
-  const tools = listed.tools.filter(t => !NEVER_EXPOSE.has(t.name));
-  const withheld = listed.tools.filter(t => NEVER_EXPOSE.has(t.name)).map(t => t.name);
+  const hidden = withheldTools();
+  const tools = listed.tools.filter(t => !hidden.has(t.name));
+  const withheld = listed.tools.filter(t => hidden.has(t.name)).map(t => t.name);
 
   return {
     tools,

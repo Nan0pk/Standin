@@ -5,7 +5,7 @@ import readline from 'node:readline';
 import { spawnSync } from 'node:child_process';
 import { loadTask, runTask, readRows } from './runner.mjs';
 import { vaultSet, vaultList } from './vault.mjs';
-import { openContext } from './browser.mjs';
+import { openContext, PROFILES } from './browser.mjs';
 import { nango } from './apis.mjs';
 
 const argv = process.argv.slice(2);
@@ -73,7 +73,7 @@ async function main() {
     case 'record': {
       const url = argv[1] || 'about:blank';
       const profile = flag('profile', 'default');
-      const dir = path.join(process.env.STANDIN_PROFILES || path.join(process.cwd(), 'profiles'), String(profile));
+      const dir = path.join(PROFILES, String(profile));
       spawnSync('npx', ['playwright', 'codegen', '--user-data-dir', dir, url], { stdio: 'inherit' });
       break;
     }
