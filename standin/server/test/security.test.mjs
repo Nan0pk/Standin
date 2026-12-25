@@ -61,6 +61,33 @@ test('HTTP responses redact a vault value echoed by the remote service', async (
   const server = http.createServer((req, res) => res.end(req.headers.authorization));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const client = new Client({ name: 'standin-test', version: '1.0.0' });
+  // Only this child gets the test preload, which substitutes a local route for
+  // the checked public address. A separate test verifies loopback is blocked.
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ['--import', new URL('./support/fake-public-route.mjs', import.meta.url).pathname,
+      new URL('../src/mcp.mjs', import.meta.url).pathname],
+    env: { ...process.env, STANDIN_HOME: path.join(tmp, 'mcp-redact'), STANDIN_PASSPHRASE: 'test',
+      STANDIN_TEST_HTTP_PORT: String(server.address().port) },
+  });
+  try {
+    await client.connect(transport);
+    await client.callTool({ name: 'vault_set', arguments: { ref: 'example.token', value: 'synthetic-secret-123' } });
+    const result = await client.callTool({ name: 'http_request', arguments: {
+      url: 'http://api.example.com/',
+      headers: { Authorization: 'Bearer {{vault.example.token}}' },
+    } });
+    assert.equal(result.isError, undefined);
+    assert.doesNotMatch(JSON.stringify(result), /synthetic-secret-123/);
+    assert.match(JSON.stringify(result), /\[REDACTED\]/);
+  } finally { await client.close(); await new Promise(resolve => server.close(resolve)); }
+});
+
+test('MCP http_request blocks a loopback service', async () => {
+  let requests = 0;
+  const server = http.createServer((_req, res) => { requests++; res.end('local'); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const client = new Client({ name: 'standin-test', version: '1.0.0' });
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [new URL('../src/mcp.mjs', import.meta.url).pathname],
@@ -68,17 +95,13 @@ test('HTTP responses redact a vault value echoed by the remote service', async (
   });
   try {
     await client.connect(transport);
-    await client.callTool({ name: 'vault_set', arguments: { ref: 'example.token', value: 'synthetic-secret-123' } });
     const result = await client.callTool({ name: 'http_request', arguments: {
       url: `http://127.0.0.1:${server.address().port}/`,
-      headers: { Authorization: 'Bearer {{vault.example.token}}' },
     } });
-    assert.doesNotMatch(JSON.stringify(result), /synthetic-secret-123/);
-    assert.match(JSON.stringify(result), /\[REDACTED\]/);
-  } finally {
-    await client.close();
-    await new Promise(resolve => server.close(resolve));
-  }
+    assert.equal(result.isError, true);
+    assert.match(JSON.stringify(result), /non-public/);
+    assert.equal(requests, 0);
+  } finally { await client.close(); await new Promise(resolve => server.close(resolve)); }
 });
 
 test('vault operations prevent prototype pollution', () => {

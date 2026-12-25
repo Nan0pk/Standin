@@ -68,6 +68,23 @@ both tool sets: either a reference from `browser_snapshot` (like `e12`) or a uni
 Tools that would let the model read a secret back — arbitrary code execution, and cookie /
 localStorage / sessionStorage readers — are deliberately not advertised.
 
+### API request destination limits
+
+`http_request` accepts HTTP and HTTPS URLs only and permits ordinary public unicast IP
+addresses. It rejects loopback, private and link-local networks (including cloud metadata),
+reserved and translation addresses, and hostnames whose DNS answers include a prohibited
+address. It connects to a checked address rather than resolving the hostname a second time.
+This means the tool cannot call localhost or LAN APIs, and there is no private-network opt-in.
+
+Every redirect is checked again; redirects from HTTPS to HTTP are rejected. A cross-origin
+redirect drops all supplied headers, and a cross-origin redirect that would preserve a request
+body is rejected. Host and Proxy-Authorization headers cannot be supplied. Requests bypass
+proxy settings, time out after 15 seconds, and limit request and response bodies to 1 MiB;
+compressed responses are not supported. These restrictions can break APIs that previously worked.
+
+These checks apply only to `http_request`, not browser navigation or other browser tools.
+A public IP address is not a guarantee that a service or the network routing to it is safe.
+
 ## Talking to you
 
 Two tools go straight to you rather than through the model. `standin_ask_user` stops and asks
