@@ -13,7 +13,7 @@
     "standin": "node src/cli.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@playwright/mcp": "^0.0.87",
     "ipaddr.js": "^2.5.0",
     "playwright": "^1.66.0",
